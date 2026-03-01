@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+@utility hide-scrollbar {
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

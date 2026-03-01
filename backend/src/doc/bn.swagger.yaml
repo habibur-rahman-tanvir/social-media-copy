@@ -1,0 +1,1025 @@
+openapi: 3.0.4
+info:
+  title: Social Media API
+  description: |
+    বাংলা ডকুমেন্টেশন।
+  version: 1.0.0
+
+servers:
+  - url: https://localhost:8000
+    description: Local development server running on HTTPS
+  - url: https://social-media-laa5.onrender.com
+    description: Live server
+
+components:
+  schemas:
+    User:
+      type: object
+      description: Payload required to create a new user account
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          description: Full name of the user
+          example: 'Tanvir'
+        email:
+          type: string
+          description: Unique email address used for login
+          example: 'tanvir@gmail.com'
+        password:
+          type: string
+          description: |
+            User password.
+            Must be at least 8 characters long.
+            Will be hashed before storing in the database.
+          example: '12345678'
+
+    ValidationError:
+      type: object
+      description: Returned when request payload validation fails
+      properties:
+        status:
+          type: string
+          description: Request status
+          example: fail
+        message:
+          type: string
+          description: General validation error message
+          example: Validation failed!
+        errors:
+          type: array
+          description: List of individual field validation errors
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                description: Field name that failed validation
+                enum:
+                  - username
+                  - email
+                  - password
+              message:
+                type: string
+                description: Validation error message
+                example: (error message)
+              value:
+                nullable: true
+                description: The invalid value provided by the user
+                example: (provided value by the user)
+
+    DuplicatError:
+      type: object
+      description: Returned when a unique field already exists in the system
+      properties:
+        status:
+          type: string
+          example: fail
+        message:
+          type: string
+          description: High-level error message
+          example: Already exists
+        errors:
+          type: array
+          description: Conflicting field details
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                description: Field that caused the duplication error
+                enum:
+                  - email
+              message:
+                type: string
+                description: Explanation of the duplication
+                example: email already exist
+              value:
+                nullable: true
+                description: The value that already exists in the database
+                example: (provided value by the user)
+
+    BasicProfile:
+      type: object
+      description: Basic profile information of a user
+      properties:
+        id:
+          type: string
+          description: Unique user identifier
+          example: $2b$10$VaUJxO2w55WEVyY3pCytjumd8IZLvKWjS3Dc7l6HkEeRPgmwwnafG
+        name:
+          type: string
+          description: User display name
+          example: Tanvir
+        email:
+          type: string
+          description: User email address
+          example: tanvir@gmail.com
+
+  parameters:
+    accessToken:
+      name: Authorization
+      in: header
+      required: true
+      schema:
+        type: string
+        example: Bearar <token>
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ValidationError:
+      description: Request payload validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+
+    DuplicatError:
+      description: Resource already exists with the same unique field
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DuplicatError'
+
+    AccessTokenExpired:
+      description: |
+        Access token has expired or is invalid.
+        Client should request a new access token using the refresh endpoint.
+      headers:
+        X-Token-Expired:
+          schema:
+            type: boolean
+            example: true
+
+    ServerError:
+      description: An unknown server-side error. Try again later.
+      content:
+        application/json:
+          schema:
+            properties:
+              status:
+                type: string
+                example: error
+              message:
+                type: string
+                example: Something went wrong
+    404NotFound:
+      description: Requested contents are not found
+      content:
+        application/json:
+          schema:
+            properties:
+              status:
+                type: string
+                example: fail
+              message:
+                type: string
+                example: <something> not found
+
+paths:
+  # Auth Routes (not need to access token)
+  /api/auth/signup:
+    post:
+      tags:
+        - Auth
+      summary: Create a new user account
+      description: |
+        Registers a new user.
+        Email must be unique.
+      requestBody:
+        description: User registration payload
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/User'
+      responses:
+        '201':
+          description: |
+            User account created successfully.
+            Returns the newly created user identifier.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    description: Unique identifier of the newly created user
+                    example: 'xxxxxxxxxx'
+                  message:
+                    type: string
+                    description: Success message confirming user creation
+                    example: 'User created successfully'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/DuplicatError'
+
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Authenticate user and start session
+      description: |
+        Verifies user credentials.
+        On success, authentication cookies or tokens are issued.
+      requestBody:
+        description: |
+          User login credentials.
+          Email and password must match an existing user.
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  description: Registered email address of the user
+                  example: tanvir@gmail.com
+                password:
+                  type: string
+                  description: Plain text password provided during signup
+                  example: '12345678'
+      responses:
+        '200':
+          description: |
+            Login successful.
+            User is authenticated and tokens/cookies are issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    description: Request status
+                    example: success
+                  message:
+                    type: string
+                    description: Login success confirmation message
+                    example: Login successful
+        '401':
+          description: |
+            Authentication failed.
+            Email or password is incorrect.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Inavlid email or password
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Logout user
+      description: Logs out the currently authenticated user.
+      responses:
+        '200':
+          description: |
+            Logout successful.
+            Authentication session and related tokens are invalidated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Logout successfull
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/auth/refresh:
+    post:
+      tags:
+        - Auth
+      summary: Refresh access token
+      description: |
+        Issues a new access token using a valid refresh token.
+        Used when the access token expires.
+      responses:
+        '200':
+          description: |
+            Access token refreshed successfully.
+            A new access token is issued for authenticated requests.
+          headers:
+            X-Access-Token:
+              schema:
+                type: string
+                description: Newly generated access token
+                example: <token>
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  accessToken:
+                    type: string
+                    description: Newly generated access token
+                    example: sgivytrbuhfyi......
+        '401':
+          description: |
+            Refresh token is missing, expired, or invalid.
+            User must log in again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: User not log in
+
+  # Profile Routes (always need valid access token)
+  /api/profile/basic:
+    get:
+      tags:
+        - Profile
+      summary: Get basic profile information
+      description: |
+        Returns basic profile data of the currently authenticated user.
+        Requires a valid access token.
+      security:
+        - BearerAuth: []
+      # parameters:
+      #   - $ref: '#/components/parameters/accessToken'
+      responses:
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '200':
+          description: description
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BasicProfile'
+
+  /api/profile/bio:
+    get:
+      tags:
+        - Profile
+      summary: Get profile bio data
+      description: |
+        Returns profile bio data of the currently authenticated user.
+        Requires a valid access token.
+      security:
+        - BearerAuth: []
+      responses:
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '200':
+          description: Profile bio got successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bio:
+                    type: string
+                    example: This is my bio data
+    post:
+      tags:
+        - Profile
+      summary: Update profile bio data
+      description: |
+        Update profile bio data of the currently authenticated user.
+        Requires a valid access token.
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bio:
+                  type: string
+                  example: My God is enough for me.
+      responses:
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '200':
+          description: Profile bio got successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Bio Updated successfully
+
+  /api/profile/avatar:
+    post:
+      tags:
+        - Profile
+      summary: Upload or update profile avatar
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Avatar uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: User avatar updated successfully
+                  avatar:
+                    type: string
+                    description: avatar url
+                    example: <avatar url>
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '400':
+          description: Avatar update failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: <error message>
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags:
+        - Profile
+      summary: Delete profile avatar
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Currently login user avatar deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Avatar deleted successfully
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '404':
+          description: Avatar Missing
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Avatar already missing
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # Profile Post Routes (always need valid access token)
+  /api/profile/post:
+    # get:
+    #   summary: Get all post
+    #   tags:
+    #     - Profile Post
+    #   security:
+    #     - BearerAuth: []
+    #   responses:
+    #     '200':
+    #       description: All post from profile
+    get:
+      summary: Get paginated posts of logged-in user
+      description: Returns posts created by the authenticated user with pagination support.
+      tags:
+        - Profile Post
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Page number (starts from 1)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Number of posts per page (max 50)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Paginated list of posts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pagination:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                        example: 120
+                      page:
+                        type: integer
+                        example: 2
+                      limit:
+                        type: integer
+                        example: 10
+                      totalPages:
+                        type: integer
+                        example: 12
+                      hasNextPage:
+                        type: boolean
+                        example: true
+                      hasPrevPage:
+                        type: boolean
+                        example: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        _id:
+                          type: string
+                          example: 65a8f1e2c1a9b3a12f8d1234
+                        title:
+                          type: string
+                          example: My first post
+                        content:
+                          type: string
+                          example: This is the post content
+                        createdAt:
+                          type: string
+                          format: date-time
+                          example: 2024-01-20T10:15:30.000Z
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags:
+        - Profile Post
+      summary: Create a new post
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                media:
+                  type: string
+                  format: binary
+                caption:
+                  type: string
+                  example: This is my example caption
+      responses:
+        '201':
+          description: Post created successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Post created successfully
+                  postId:
+                    type: string
+                    example: xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+        '400':
+          description: |
+            Did not provide any media or text content. 
+            At least provide a text or media content. And try again
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Must be required media or text content
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+
+  /api/profile/post/{postId}:
+    delete:
+      summary: Delete a post
+      tags:
+        - Profile Post
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: postId
+          schema:
+            type: string
+          required: true
+          description: A valid post ID
+      responses:
+        '204':
+          description: Post deleted successfully
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+
+  #Comments Routes
+  /api/comment/post/{postId}:
+    post:
+      summary: Comment on post
+      tags:
+        - Comment
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: postId
+          schema:
+            type: string
+          required: true
+          description: A valid post ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  example: This is comment content
+      responses:
+        '200':
+          description: Full information about comment as JSON format
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '404':
+          description: Post not founded by provided id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Post not found
+
+  /api/comment/comment/{commentID}:
+    post:
+      summary: Comment on comment
+      tags:
+        - Comment
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: commentID
+          schema:
+            type: string
+          required: true
+          description: A valid comment ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  example: This is comment content
+      responses:
+        '200':
+          description: Full information about comment as JSON format
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '404':
+          description: Comment not founded by provided id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Comment not found
+
+  /api/comment/remove/{commentID}:
+    delete:
+      summary: Delete a comment
+      tags:
+        - Comment
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: commentID
+          schema:
+            type: string
+          required: true
+          description: A valid comment ID
+      responses:
+        '204':
+          description: Comment deleted successfully
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '405':
+          description: You can't delete this comment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Not allowed delete operation
+
+  #Reaction Routes
+  /api/reaction/place/post/{targetId}:
+    post:
+      summary: React on a post
+      tags:
+        - Reaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: targetId
+          schema:
+            type: string
+          required: true
+          description: A valid post ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - type
+              properties:
+                type:
+                  type: string
+                  enum: ['like', 'care', 'haha']
+                  example: 'like'
+      responses:
+        '200':
+          description: Your requested reaction placed or may updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Reaction placed successfully
+                  currentType:
+                    type: string
+                    enum:
+                      - like
+                      - care
+                      - haha
+                    example: like
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '400':
+          description: Inavlid type
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Invalid type
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/reaction/place/comment/{targetId}:
+    post:
+      summary: React on a comment
+      tags:
+        - Reaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: targetId
+          schema:
+            type: string
+          required: true
+          description: A valid comment ID
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - type
+              properties:
+                type:
+                  type: string
+                  enum: ['like', 'care', 'haha']
+                  example: 'like'
+      responses:
+        '200':
+          description: Your requested reaction placed or may updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Reaction placed successfully
+                  currentType:
+                    type: string
+                    enum:
+                      - like
+                      - care
+                      - haha
+                    example: like
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '400':
+          description: Inavlid type
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: fail
+                  message:
+                    type: string
+                    example: Invalid type
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/reaction/remove/post/{targetId}:
+    post:
+      summary: Remove react from post
+      tags:
+        - Reaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: targetId
+          schema:
+            type: string
+          required: true
+          description: A valid post ID
+      responses:
+        '200':
+          description: Your requested reaction removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Reaction removed
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/reaction/remove/comment/{targetId}:
+    post:
+      summary: Remove react from comment
+      tags:
+        - Reaction
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: targetId
+          schema:
+            type: string
+          required: true
+          description: A valid comment ID
+      responses:
+        '200':
+          description: Your requested reaction removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Reaction removed
+        '401':
+          $ref: '#/components/responses/AccessTokenExpired'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
